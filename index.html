@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ระบบจัดการสินค้าหมดอายุ & ป้ายเหลือง RTC</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    body { font-family: 'Prompt', sans-serif; background-color: #f8fafc; }
+    /* ตั้งค่าสำหรับหน้าพิมพ์รายงานส่งผู้จัดการ */
+    @media print {
+      body { background-color: #ffffff !important; color: #000 !important; }
+      .no-print { display: none !important; }
+      .print-only { display: block !important; }
+      .print-card { border: 1px solid #cbd5e1 !important; box-shadow: none !important; break-inside: avoid; }
+      table { width: 100%; border-collapse: collapse; font-size: 12px; }
+      th, td { border: 1px solid #94a3b8; padding: 6px 8px; text-align: left; }
+      th { background-color: #f1f5f9 !important; -webkit-print-color-adjust: exact; }
+    }
+    .print-only { display: none; }
+  </style>
+</head>
+<body class="text-slate-800 pb-20">
+
+  <!-- Header (หน้าจอปกติ) -->
+  <header class="bg-emerald-700 text-white shadow-md sticky top-0 z-30 no-print">
+    <div class="max-w-5xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-2">
+        <div class="bg-amber-400 text-emerald-950 font-bold px-2.5 py-1 rounded-lg text-sm">RTC</div>
+        <div>
+          <h1 class="font-bold text-base sm:text-lg leading-tight">ระบบแจ้งเตือนสินค้าหมดอายุ</h1>
+          <p class="text-xs text-emerald-200">เช็กสต็อก & ป้ายลดราคาอัตโนมัติ</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 w-full sm:w-auto justify-between sm:justify-end">
+        <!-- ตัวเลือกสาขา -->
+        <select id="branchSelect" onchange="changeBranch()" class="bg-emerald-800 text-white border border-emerald-500 rounded-lg px-3 py-1.5 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-amber-400">
+          <option value="สนามกีฬาแห่งชาติ">📍 สาขาสนามกีฬาแห่งชาติ</option>
+          <option value="สยาม">📍 สาขาสยาม</option>
+        </select>
+
+        <button onclick="fetchData(true)" title="รีเฟรชข้อมูล" class="bg-emerald-600 hover:bg-emerald-500 p-2 rounded-lg transition">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
+        </button>
+
+        <button onclick="window.print()" class="bg-amber-400 hover:bg-amber-300 text-emerald-950 font-semibold px-3 py-1.5 rounded-lg text-sm flex items-center gap-1.5 shadow-sm transition">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"></path></svg>
+          <span>พิมพ์รายงาน</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- หัวกระดาษสำหรับตอนสั่งพิมพ์ (Print Header) -->
+  <div class="print-only max-w-5xl mx-auto px-4 pt-4 pb-2 border-b-2 border-slate-800 mb-4">
+    <div class="flex justify-between items-end">
+      <div>
+        <h1 class="text-xl font-bold">รายงานสรุปสินค้าใกล้หมดอายุและรายการติดป้าย RTC</h1>
+        <p class="text-sm font-semibold mt-1" id="printBranchTitle">สาขา: สนามกีฬาแห่งชาติ</p>
+      </div>
+      <div class="text-right text-xs">
+        <p id="printDate"></p>
+        <p class="mt-1">ผู้ตรวจสอบ: ________________________</p>
+      </div>
+    </div>
+  </div>
+
+  <main class="max-w-5xl mx-auto px-4 pt-5">
+    
+    <!-- การ์ดสรุปสถานะ (Dashboard Cards) -->
+    <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-5">
+      <div onclick="setTab('all')" class="cursor-pointer bg-white p-3.5 rounded-xl border border-slate-200 shadow-sm hover:border-slate-400 transition print-card">
+        <p class="text-xs text-slate-500 font-medium">สินค้าในระบบทั้งหมด</p>
+        <p class="text-2xl font-bold text-slate-800 mt-1" id="countAll">0</p>
+        <p class="text-[11px] text-slate-400 mt-0.5">รายการ</p>
+      </div>
+
+      <div onclick="setTab('rtc30')" class="cursor-pointer bg-amber-50 p-3.5 rounded-xl border border-amber-300 shadow-sm hover:border-amber-500 transition print-card">
+        <div class="flex justify-between items-center">
+          <p class="text-xs text-amber-800 font-semibold">ติดป้าย RTC 30%</p>
+          <span class="bg-amber-400 text-amber-950 text-[10px] font-bold px-1.5 py-0.5 rounded">16-30 วัน</span>
+        </div>
+        <p class="text-2xl font-bold text-amber-700 mt-1" id="count30">0</p>
+        <p class="text-[11px] text-amber-600 mt-0.5">ต้องติดป้ายลด 30%</p>
+      </div>
+
+      <div onclick="setTab('rtc50')" class="cursor-pointer bg-orange-50 p-3.5 rounded-xl border border-orange-300 shadow-sm hover:border-orange-500 transition print-card">
+        <div class="flex justify-between items-center">
+          <p class="text-xs text-orange-800 font-semibold">ติดป้าย RTC 50%</p>
+          <span class="bg-orange-500 text-white text-[10px] font-bold px-1.5 py-0.5 rounded">1-15 วัน</span>
+        </div>
+        <p class="text-2xl font-bold text-orange-700 mt-1" id="count50">0</p>
+        <p class="text-[11px] text-orange-600 mt-0.5">ต้องติดป้ายลด 50%</p>
+      </div>
+
+      <div onclick="setTab('expired')" class="cursor-pointer bg-rose-50 p-3.5 rounded-xl border border-rose-300 shadow-sm hover:border-rose-500 transition print-card">
+        <div class="flex justify-between items-center">
+          <p class="text-xs text-rose-800 font-semibold">สินค้าหมดอายุแล้ว</p>
+          <span class="bg-rose-600 text-white text-[10px] font-bold px-1.5 py-0.5 rounded">≤ 0 วัน</span>
+        </div>
+        <p class="text-2xl font-bold text-rose-700 mt-1" id="countExp">0</p>
+        <p class="text-[11px] text-rose-600 mt-0.5">นำออกจากชั้นวางทันที</p>
+      </div>
+    </div>
+
+    <!-- ฟอร์มเพิ่มสินค้าเข้าสต็อก (ซ่อนตอนพิมพ์) -->
+    <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-4 mb-5 no-print">
+      <button onclick="toggleForm()" class="w-full flex items-center justify-between text-left font-semibold text-emerald-800">
+        <span class="flex items-center gap-2">
+          <span class="bg-emerald-100 text-emerald-700 w-6 h-6 rounded-full flex items-center justify-center text-sm font-bold">+</span>
+          เพิ่มสินค้าเข้าบันทึกวันหมดอายุ (<span id="formBranchLabel">สาขาสนามกีฬาแห่งชาติ</span>)
+        </span>
+        <span id="formToggleIcon" class="text-xs bg-slate-100 px-2.5 py-1 rounded-md text-slate-600">ซ่อนฟอร์ม</span>
+      </button>
+
+      <form id="addForm" onsubmit="handleAddProduct(event)" class="mt-4 pt-3 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-12 gap-3">
+        <div class="sm:col-span-3">
+          <label class="block text-xs font-medium text-slate-600 mb-1">บาร์โค้ด / รหัสสินค้า</label>
+          <input type="text" id="inBarcode" placeholder="เช่น 8850123456" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none">
+        </div>
+        <div class="sm:col-span-4">
+          <label class="block text-xs font-medium text-slate-600 mb-1">ชื่อสินค้า *</label>
+          <input type="text" id="inName" required placeholder="เช่น นมสดพาสเจอร์ไรส์ 450ml" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none">
+        </div>
+        <div class="sm:col-span-2">
+          <label class="block text-xs font-medium text-slate-600 mb-1">จำนวน (ชิ้น) *</label>
+          <input type="number" id="inQty" required min="1" value="1" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none">
+        </div>
+        <div class="sm:col-span-3">
+          <label class="block text-xs font-medium text-slate-600 mb-1">วันหมดอายุ (EXP) *</label>
+          <input type="date" id="inExpiry" required class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none">
+        </div>
+        <div class="sm:col-span-12 flex justify-end mt-1">
+          <button type="submit" id="btnSubmit" class="w-full sm:w-auto bg-emerald-600 hover:bg-emerald-700 text-white font-medium px-5 py-2 rounded-lg text-sm shadow-sm transition flex items-center justify-center gap-2">
+            <span>บันทึกเข้าฐานข้อมูลสาขา</span>
+          </button>
+        </div>
+      </form>
+    </div>
+
+    <!-- แถบแท็บแยกหมวดหมู่ & ช่องค้นหา (ซ่อนตอนพิมพ์) -->
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4 no-print">
+      <div class="flex overflow-x-auto gap-1.5 pb-1">
+        <button onclick="setTab('all')" id="tab-all" class="tab-btn px-3.5 py-1.5 rounded-lg text-sm font-medium whitespace-nowrap bg-slate-800 text-white">ทั้งหมด</button>
+        <button onclick="setTab('rtc30')" id="tab-rtc30" class="tab-btn px-3.5 py-1.5 rounded-lg text-sm font-medium whitespace-nowrap bg-white text-slate-600 border border-slate-200 hover:bg-amber-50">🟡 ติด RTC 30%</button>
+        <button onclick="setTab('rtc50')" id="tab-rtc50" class="tab-btn px-3.5 py-1.5 rounded-lg text-sm font-medium whitespace-nowrap bg-white text-slate-600 border border-slate-200 hover:bg-orange-50">🟠 ติด RTC 50%</button>
+        <button onclick="setTab('expired')" id="tab-expired" class="tab-btn px-3.5 py-1.5 rounded-lg text-sm font-medium whitespace-nowrap bg-white text-slate-600 border border-slate-200 hover:bg-rose-50">🔴 หมดอายุแล้ว</button>
+        <button onclick="setTab('normal')" id="tab-normal" class="tab-btn px-3.5 py-1.5 rounded-lg text-sm font-medium whitespace-nowrap bg-white text-slate-600 border border-slate-200 hover:bg-emerald-50">🟢 ปกติ (>30 วัน)</button>
+      </div>
+
+      <div class="relative w-full sm:w-64">
+        <input type="text" id="searchInput" oninput="renderTable()" placeholder="ค้นหาชื่อสินค้า / บาร์โค้ด..." class="w-full bg-white border border-slate-300 rounded-lg pl-8 pr-3 py-1.5 text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none">
+        <svg class="w-4 h-4 text-slate-400 absolute left-2.5 top-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
+      </div>
+    </div>
+
+    <!-- สถานะโหลดข้อมูล -->
+    <div id="loadingBar" class="hidden text-center py-6 text-sm text-emerald-700 font-medium no-print">
+      ⏳ กำลังซิงค์ข้อมูลกับ Google Sheets...
+    </div>
+
+    <!-- ตารางแสดงรายการสินค้า -->
+    <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden print-card">
+      <div class="overflow-x-auto">
+        <table class="w-full text-left border-collapse">
+          <thead>
+            <tr class="bg-slate-100 text-slate-600 text-xs uppercase border-b border-slate-200">
+              <th class="py-3 px-4 font-semibold">สถานะแจ้งเตือน</th>
+              <th class="py-3 px-4 font-semibold">บาร์โค้ด</th>
+              <th class="py-3 px-4 font-semibold">ชื่อสินค้า</th>
+              <th class="py-3 px-4 font-semibold text-center">จำนวน</th>
+              <th class="py-3 px-4 font-semibold">วันหมดอายุ</th>
+              <th class="py-3 px-4 font-semibold text-center">คงเหลือ</th>
+              <th class="py-3 px-4 font-semibold text-right no-print">จัดการ</th>
+            </tr>
+          </thead>
+          <tbody id="productTableBody" class="divide-y divide-slate-100 text-sm">
+            <!-- ข้อมูลจะถูกแทรกที่นี่ -->
+          </tbody>
+        </table>
+      </div>
+      <div id="emptyState" class="hidden text-center py-10 text-slate-400 text-sm">
+        ไม่มีรายการสินค้าในหมวดหมู่นี้
+      </div>
+    </div>
+
+  </main>
+
+  <script>
+    // ==========================================
+    // ใส่ URL ของ Google Apps Script Web App ที่นี่
+    // ==========================================
+    const API_URL = 'https://script.google.com/macros/s/AKfycbxQ0R72jAa9HtFLsQruTwXsZLXM14LCNu8-FaoO2H56jmgzNbgO21NOzsqgYV1MvXuADA/exec';
+
+    let currentBranch = localStorage.getItem('selectedBranch') || 'สนามกีฬาแห่งชาติ';
+    let currentTab = 'all';
+    let allProducts = [];
+
+    // เริ่มต้นทำงานเมื่อโหลดหน้าเว็บ
+    document.addEventListener('DOMContentLoaded', () => {
+      document.getElementById('branchSelect').value = currentBranch;
+      updateBranchLabels();
+      loadCachedData(); // โหลดข้อมูลจาก Cache ทันทีเพื่อความรวดเร็ว
+      fetchData(false); // ดึงข้อมูลล่าสุดจาก Google Sheets เบื้องหลัง
+    });
+
+    function updateBranchLabels() {
+      document.getElementById('formBranchLabel').textContent = 'สาขา' + currentBranch;
+      document.getElementById('printBranchTitle').textContent = 'สาขา: ' + currentBranch + ' | หมวดหมู่: ' + getTabThaiName(currentTab);
+      const now = new Date();
+      document.getElementById('printDate').textContent = 'วันที่พิมพ์รายงาน: ' + now.toLocaleDateString('th-TH', { year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' }) + ' น.';
+    }
+
+    function changeBranch() {
+      currentBranch = document.getElementById('branchSelect').value;
+      localStorage.setItem('selectedBranch', currentBranch);
+      updateBranchLabels();
+      loadCachedData();
+      fetchData(true);
+    }
+
+    // โหลดข้อมูลจาก LocalStorage Cache ทำให้เปิดเว็บปุ๊บขึ้นข้อมูลปั๊บ
+    function loadCachedData() {
+      const cached = localStorage.getItem('rtc_cache_' + currentBranch);
+      if (cached) {
+        allProducts = JSON.parse(cached);
+        processAndRender();
+      } else {
+        allProducts = [];
+        processAndRender();
+      }
+    }
+
+    // ดึงข้อมูลจาก Google Sheets
+    async function fetchData(showLoader = true) {
+      if (API_URL.includes('ใส่_URL')) {
+        alert('กรุณาใส่ URL ของ Google Apps Script ในโค้ดก่อนใช้งานครับ');
+        return;
+      }
+      if (showLoader) document.getElementById('loadingBar').classList.remove('hidden');
+
+      try {
+        const res = await fetch(`${API_URL}?branch=${encodeURIComponent(currentBranch)}`);
+        const json = await res.json();
+        if (json.status === 'success') {
+          allProducts = json.data;
+          localStorage.setItem('rtc_cache_' + currentBranch, JSON.stringify(allProducts));
+          processAndRender();
+        }
+      } catch (err) {
+        console.error('Fetch error:', err);
+      } finally {
+        document.getElementById('loadingBar').classList.add('hidden');
+      }
+    }
+
+    // คำนวณจำนวนวันคงเหลือเทียบกับวันที่ปัจจุบัน (ตัดเวลาออกเพื่อความแม่นยำ)
+    function calculateDaysLeft(expiryStr) {
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      const exp = new Date(expiryStr + 'T00:00:00');
+      const diffTime = exp - today;
+      return Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+    }
+
+    // จัดหมวดหมู่ตามเงื่อนไข: <=0 หมดอายุ | 1-15 วัน RTC 50% | 16-30 วัน RTC 30% | >30 ปกติ
+    function getStatusCategory(daysLeft) {
+      if (daysLeft <= 0) return 'expired';
+      if (daysLeft <= 15) return 'rtc50';
+      if (daysLeft <= 30) return 'rtc30';
+      return 'normal';
+    }
+
+    function processAndRender() {
+      let cAll = 0, c30 = 0, c50 = 0, cExp = 0;
+
+      allProducts.forEach(item => {
+        item.daysLeft = calculateDaysLeft(item.expiryDate);
+        item.status = getStatusCategory(item.daysLeft);
+        cAll++;
+        if (item.status === 'rtc30') c30++;
+        if (item.status === 'rtc50') c50++;
+        if (item.status === 'expired') cExp++;
+      });
+
+      // เรียงลำดับจากสินค้าที่ใกล้หมดอายุที่สุดขึ้นก่อน
+      allProducts.sort((a, b) => a.daysLeft - b.daysLeft);
+
+      document.getElementById('countAll').textContent = cAll;
+      document.getElementById('count30').textContent = c30;
+      document.getElementById('count50').textContent = c50;
+      document.getElementById('countExp').textContent = cExp;
+
+      renderTable();
+    }
+
+    function setTab(tab) {
+      currentTab = tab;
+      updateBranchLabels();
+      document.querySelectorAll('.tab-btn').forEach(btn => {
+        btn.className = 'tab-btn px-3.5 py-1.5 rounded-lg text-sm font-medium whitespace-nowrap bg-white text-slate-600 border border-slate-200 hover:bg-slate-50';
+      });
+      const activeBtn = document.getElementById('tab-' + tab);
+      if (activeBtn) {
+        activeBtn.className = 'tab-btn px-3.5 py-1.5 rounded-lg text-sm font-medium whitespace-nowrap bg-slate-800 text-white shadow-sm';
+      }
+      renderTable();
+    }
+
+    function getTabThaiName(tab) {
+      const map = {
+        all: 'ทั้งหมด',
+        rtc30: 'รายการติดป้าย RTC 30% (เหลือ 16-30 วัน)',
+        rtc50: 'รายการติดป้าย RTC 50% (เหลือ 1-15 วัน)',
+        expired: 'สินค้าหมดอายุแล้ว',
+        normal: 'สินค้าอายุปกติ (>30 วัน)'
+      };
+      return map[tab] || 'ทั้งหมด';
+    }
+
+    function renderTable() {
+      const tbody = document.getElementById('productTableBody');
+      const emptyState = document.getElementById('emptyState');
+      const keyword = document.getElementById('searchInput').value.toLowerCase().trim();
+
+      const filtered = allProducts.filter(item => {
+        const matchTab = (currentTab === 'all') || (item.status === currentTab);
+        const matchSearch = item.name.toLowerCase().includes(keyword) || item.barcode.toLowerCase().includes(keyword);
+        return matchTab && matchSearch;
+      });
+
+      tbody.innerHTML = '';
+      if (filtered.length === 0) {
+        emptyState.classList.remove('hidden');
+        return;
+      }
+      emptyState.classList.add('hidden');
+
+      filtered.forEach(item => {
+        let badgeHtml = '';
+        let rowBg = '';
+        let daysText = '';
+
+        if (item.status === 'expired') {
+          badgeHtml = `<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-100 text-rose-800 border border-rose-300">🔴 หมดอายุแล้ว</span>`;
+          rowBg = 'bg-rose-50/40';
+          daysText = item.daysLeft === 0 ? 'หมดอายุวันนี้' : `เกิน ${Math.abs(item.daysLeft)} วัน`;
+        } else if (item.status === 'rtc50') {
+          badgeHtml = `<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-orange-500 text-white shadow-xs">🟠 ติด RTC 50%</span>`;
+          rowBg = 'bg-orange-50/40';
+          daysText = `เหลือ ${item.daysLeft} วัน`;
+        } else if (item.status === 'rtc30') {
+          badgeHtml = `<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-400 text-amber-950">🟡 ติด RTC 30%</span>`;
+          rowBg = 'bg-amber-50/40';
+          daysText = `เหลือ ${item.daysLeft} วัน`;
+        } else {
+          badgeHtml = `<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-100 text-emerald-800">🟢 ปกติ</span>`;
+          daysText = `เหลือ ${item.daysLeft} วัน`;
+        }
+
+        const tr = document.createElement('tr');
+        tr.className = `hover:bg-slate-50 transition ${rowBg}`;
+        tr.innerHTML = `
+          <td class="py-3 px-4 whitespace-nowrap">${badgeHtml}</td>
+          <td class="py-3 px-4 font-mono text-xs text-slate-600">${item.barcode || '-'}</td>
+          <td class="py-3 px-4 font-medium text-slate-800">${item.name}</td>
+          <td class="py-3 px-4 text-center font-semibold">${item.qty}</td>
+          <td class="py-3 px-4 whitespace-nowrap text-slate-700">${formatThaiDate(item.expiryDate)}</td>
+          <td class="py-3 px-4 text-center whitespace-nowrap font-semibold ${item.daysLeft <= 15 ? 'text-rose-600' : 'text-slate-600'}">${daysText}</td>
+          <td class="py-3 px-4 text-right whitespace-nowrap no-print">
+            <button onclick="deleteProduct('${item.id}', '${item.name}')" class="text-xs text-slate-400 hover:text-rose-600 font-medium px-2 py-1 rounded hover:bg-rose-50 transition">
+              ลบ/ขายแล้ว
+            </button>
+          </td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    function formatThaiDate(dateStr) {
+      if (!dateStr) return '-';
+      const [y, m, d] = dateStr.split('-');
+      return `${d}/${m}/${Number(y) + 543}`;
+    }
+
+    // เพิ่มสินค้า (Optimistic UI: แสดงผลทันทีบนหน้าจอและส่งไปบันทึกหลังบ้าน)
+    async function handleAddProduct(e) {
+      e.preventDefault();
+      const barcode = document.getElementById('inBarcode').value.trim();
+      const name = document.getElementById('inName').value.trim();
+      const qty = document.getElementById('inQty').value;
+      const expiryDate = document.getElementById('inExpiry').value;
+
+      const tempId = 'TEMP-' + Date.now();
+      const newItem = { id: tempId, barcode, name, qty: Number(qty), expiryDate };
+
+      // อัปเดตหน้าจอทันที
+      allProducts.push(newItem);
+      localStorage.setItem('rtc_cache_' + currentBranch, JSON.stringify(allProducts));
+      processAndRender();
+
+      // ล้างฟอร์ม
+      document.getElementById('inBarcode').value = '';
+      document.getElementById('inName').value = '';
+      document.getElementById('inQty').value = '1';
+      document.getElementById('inBarcode').focus();
+
+      // ส่งข้อมูลเข้า Google Sheets
+      try {
+        const res = await fetch(API_URL, {
+          method: 'POST',
+          body: JSON.stringify({
+            action: 'add',
+            branch: currentBranch,
+            barcode,
+            name,
+            qty,
+            expiryDate
+          })
+        });
+        const json = await res.json();
+        if (json.status === 'success') {
+          // อัปเดต ID จริงจาก Server
+          const target = allProducts.find(p => p.id === tempId);
+          if (target) target.id = json.id;
+          localStorage.setItem('rtc_cache_' + currentBranch, JSON.stringify(allProducts));
+        }
+      } catch (err) {
+        alert('บันทึกไม่สำเร็จ กรุณาตรวจสอบอินเทอร์เน็ต');
+      }
+    }
+
+    // ลบรายการ (กรณีขายออกหมดแล้ว หรือเคลียร์ของเสีย)
+    async function deleteProduct(id, name) {
+      if (!confirm(`ยืนยันการนำ "${name}" ออกจากรายการ?`)) return;
+
+      allProducts = allProducts.filter(p => p.id !== id);
+      localStorage.setItem('rtc_cache_' + currentBranch, JSON.stringify(allProducts));
+      processAndRender();
+
+      try {
+        await fetch(API_URL, {
+          method: 'POST',
+          body: JSON.stringify({
+            action: 'delete',
+            branch: currentBranch,
+            id: id
+          })
+        });
+      } catch (err) {
+        console.error('Delete error:', err);
+      }
+    }
+
+    function toggleForm() {
+      const form = document.getElementById('addForm');
+      const icon = document.getElementById('formToggleIcon');
+      form.classList.toggle('hidden');
+      icon.textContent = form.classList.contains('hidden') ? 'แสดงฟอร์ม' : 'ซ่อนฟอร์ม';
+    }
+  </script>
+</body>
+</html>
