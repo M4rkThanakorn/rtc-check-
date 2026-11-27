@@ -1,1 +1,637 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ระบบจัดการป้าย RTC & วันหมดอายุ</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <style>
+    body { font-family: 'Prompt', sans-serif; background-color: #f3f4f6; }
+    .tab-active { border-bottom: 3px solid #059669; color: #059669; font-weight: 600; }
+    
+    /* ตั้งค่าสำหรับหน้าพิมพ์รายงาน (Print Report) */
+    @media print {
+      body { background-color: #fff; font-size: 12pt; }
+      .no-print { display: none !important; }
+      .print-only { display: block !important; }
+      .print-table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+      .print-table th, .print-table td { border: 1px solid #000; padding: 6px 8px; text-align: left; }
+      .print-table th { background-color: #f0f0f0 !important; -webkit-print-color-adjust: exact; }
+    }
+    .print-only { display: none; }
+  </style>
+</head>
+<body class="text-gray-800 pb-20 md:pb-8">
 
+  <!-- Header & Branch Selector -->
+  <header class="bg-emerald-700 text-white shadow-md sticky top-0 z-30 no-print">
+    <div class="max-w-6xl mx-auto px-4 py-3 flex flex-wrap justify-between items-center gap-2">
+      <div class="flex items-center gap-2">
+        <i class="fa-solid fa-tags text-2xl text-amber-300"></i>
+        <div>
+          <h1 class="font-bold text-lg leading-tight">RTC & Expiry Tracker</h1>
+          <p class="text-xs text-emerald-100">ระบบแจ้งเตือนป้ายเหลือง & ตรวจเช็กวันหมดอายุ</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <select id="branchSelect" onchange="changeBranch()" class="bg-emerald-800 text-white text-sm rounded-lg px-3 py-2 border border-emerald-500 focus:outline-none font-medium">
+          <option value="Branch_NationalStadium">📍 สาขาสนามกีฬาแห่งชาติ</option>
+          <option value="Branch_Siam">📍 สาขาสยาม</option>
+        </select>
+        <button onclick="fetchData(true)" title="รีเฟรชข้อมูล" class="bg-emerald-600 hover:bg-emerald-500 p-2 rounded-lg transition">
+          <i id="refreshIcon" class="fa-solid fa-rotate-right"></i>
+        </button>
+      </div>
+    </div>
+
+    <!-- Navigation Tabs -->
+    <nav class="bg-white text-gray-600 border-b overflow-x-auto">
+      <div class="max-w-6xl mx-auto flex whitespace-nowrap px-2">
+        <button onclick="switchTab('dashboard')" id="tab-dashboard" class="tab-btn tab-active px-4 py-3 text-sm flex items-center gap-2">
+          <i class="fa-solid fa-chart-pie"></i> ภาพรวม & แจ้งเตือน
+        </button>
+        <button onclick="switchTab('rtc30')" id="tab-rtc30" class="tab-btn px-4 py-3 text-sm flex items-center gap-2">
+          <span class="w-2.5 h-2.5 rounded-full bg-amber-400"></span> ติด RTC 30% <span id="badge-30" class="bg-amber-100 text-amber-800 text-xs px-2 py-0.5 rounded-full">0</span>
+        </button>
+        <button onclick="switchTab('rtc50')" id="tab-rtc50" class="tab-btn px-4 py-3 text-sm flex items-center gap-2">
+          <span class="w-2.5 h-2.5 rounded-full bg-orange-500"></span> ติด RTC 50% <span id="badge-50" class="bg-orange-100 text-orange-800 text-xs px-2 py-0.5 rounded-full">0</span>
+        </button>
+        <button onclick="switchTab('expired')" id="tab-expired" class="tab-btn px-4 py-3 text-sm flex items-center gap-2">
+          <span class="w-2.5 h-2.5 rounded-full bg-red-600"></span> หมดอายุ (ตัดทิ้ง) <span id="badge-exp" class="bg-red-100 text-red-800 text-xs px-2 py-0.5 rounded-full">0</span>
+        </button>
+        <button onclick="switchTab('add-expiry')" id="tab-add-expiry" class="tab-btn px-4 py-3 text-sm flex items-center gap-2 text-emerald-700 font-medium">
+          <i class="fa-solid fa-plus-circle"></i> บันทึกวันหมดอายุ
+        </button>
+        <button onclick="switchTab('master')" id="tab-master" class="tab-btn px-4 py-3 text-sm flex items-center gap-2">
+          <i class="fa-solid fa-database"></i> ฐานข้อมูลสินค้ากลาง
+        </button>
+      </div>
+    </nav>
+  </header>
+
+  <!-- Print Report Header (แสดงเฉพาะตอนสั่งพิมพ์) -->
+  <div class="print-only mb-4">
+    <div class="flex justify-between items-end border-b-2 border-black pb-2">
+      <div>
+        <h1 class="text-xl font-bold" id="printBranchTitle">รายงานตรวจสอบสินค้าหมดอายุและป้ายลดราคา (RTC)</h1>
+        <p class="text-sm" id="printSubTitle">หมวดหมู่: ทั้งหมด</p>
+      </div>
+      <div class="text-right text-sm">
+        <p id="printDate">วันที่พิมพ์: -</p>
+        <p>ผู้ตรวจสอบ: ______________________</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Main Content -->
+  <main class="max-w-6xl mx-auto px-4 pt-6">
+
+    <!-- Loading Banner -->
+    <div id="loadingBar" class="hidden bg-blue-50 border border-blue-200 text-blue-700 px-4 py-2 rounded-lg mb-4 text-sm flex items-center gap-2 no-print">
+      <i class="fa-solid fa-spinner fa-spin"></i> กำลังซิงค์ข้อมูลล่าสุดจาก Google Sheets...
+    </div>
+
+    <!-- SECTION 1: DASHBOARD -->
+    <section id="sec-dashboard" class="page-section space-y-6">
+      <!-- Summary Cards -->
+      <div class="grid grid-cols-2 md:grid-cols-4 gap-4 no-print">
+        <div onclick="switchTab('rtc30')" class="bg-white p-4 rounded-xl shadow-sm border-l-4 border-amber-400 cursor-pointer hover:shadow-md transition">
+          <div class="text-xs text-gray-500 font-medium">เหลือ ≤ 30 วัน (ติด RTC 30%)</div>
+          <div class="text-2xl font-bold text-amber-600 mt-1" id="stat-30">0</div>
+          <div class="text-xs text-gray-400 mt-1">คลิกเพื่อดูรายการ</div>
+        </div>
+        <div onclick="switchTab('rtc50')" class="bg-white p-4 rounded-xl shadow-sm border-l-4 border-orange-500 cursor-pointer hover:shadow-md transition">
+          <div class="text-xs text-gray-500 font-medium">เหลือ ≤ 15 วัน (ติด RTC 50%)</div>
+          <div class="text-2xl font-bold text-orange-600 mt-1" id="stat-50">0</div>
+          <div class="text-xs text-gray-400 mt-1">คลิกเพื่อดูรายการ</div>
+        </div>
+        <div onclick="switchTab('expired')" class="bg-white p-4 rounded-xl shadow-sm border-l-4 border-red-600 cursor-pointer hover:shadow-md transition">
+          <div class="text-xs text-gray-500 font-medium">สินค้าหมดอายุ (≤ 0 วัน)</div>
+          <div class="text-2xl font-bold text-red-600 mt-1" id="stat-exp">0</div>
+          <div class="text-xs text-gray-400 mt-1">ต้องนำออกจากชั้นวางทันที</div>
+        </div>
+        <div class="bg-white p-4 rounded-xl shadow-sm border-l-4 border-emerald-500">
+          <div class="text-xs text-gray-500 font-medium">ปกติ (> 30 วัน)</div>
+          <div class="text-2xl font-bold text-emerald-600 mt-1" id="stat-normal">0</div>
+          <div class="text-xs text-gray-400 mt-1">รายการในระบบสาขานี้</div>
+        </div>
+      </div>
+
+      <!-- Action Bar -->
+      <div class="flex flex-wrap justify-between items-center gap-3 bg-white p-4 rounded-xl shadow-sm no-print">
+        <div class="flex items-center gap-2">
+          <button onclick="switchTab('add-expiry')" class="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-lg text-sm font-medium flex items-center gap-2 shadow-sm">
+            <i class="fa-solid fa-plus"></i> เพิ่มรายการเช็กวันหมดอายุ
+          </button>
+          <button onclick="printReport('ALL')" class="bg-gray-800 hover:bg-gray-900 text-white px-4 py-2 rounded-lg text-sm font-medium flex items-center gap-2 shadow-sm">
+            <i class="fa-solid fa-print"></i> พิมพ์รายงานให้ผู้จัดการ
+          </button>
+        </div>
+        <input type="text" id="searchInput" onkeyup="renderTables()" placeholder="ค้นหาชื่อสินค้า หรือ บาร์โค้ด..." class="border rounded-lg px-3 py-2 text-sm w-full md:w-64 focus:outline-none focus:border-emerald-500">
+      </div>
+
+      <!-- All Items Table -->
+      <div class="bg-white rounded-xl shadow-sm overflow-hidden">
+        <div class="p-4 border-b flex justify-between items-center no-print">
+          <h2 class="font-semibold text-gray-700">รายการสินค้าที่บันทึกในสาขาทั้งหมด</h2>
+          <span class="text-xs text-gray-500">เรียงตามวันหมดอายุใกล้สุด</span>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm text-left print-table">
+            <thead class="bg-gray-50 text-gray-600 uppercase text-xs">
+              <tr>
+                <th class="px-4 py-3">สถานะ / ป้าย</th>
+                <th class="px-4 py-3">บาร์โค้ด</th>
+                <th class="px-4 py-3">ชื่อสินค้า</th>
+                <th class="px-4 py-3 text-right">ราคาเต็ม</th>
+                <th class="px-4 py-3 text-right">ราคาป้าย RTC</th>
+                <th class="px-4 py-3 text-center">จำนวน</th>
+                <th class="px-4 py-3">วันหมดอายุ</th>
+                <th class="px-4 py-3 text-center">เหลือ (วัน)</th>
+                <th class="px-4 py-3 text-center no-print">จัดการ</th>
+              </tr>
+            </thead>
+            <tbody id="table-all" class="divide-y divide-gray-100"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 2: FILTERED TABS (RTC 30%, RTC 50%, EXPIRED) -->
+    <section id="sec-filtered" class="page-section hidden space-y-4">
+      <div class="bg-white p-4 rounded-xl shadow-sm flex flex-wrap justify-between items-center gap-2 no-print">
+        <div>
+          <h2 id="filteredTitle" class="font-bold text-lg text-gray-800">รายการติดป้าย RTC</h2>
+          <p id="filteredDesc" class="text-xs text-gray-500">รายละเอียดเงื่อนไข</p>
+        </div>
+        <button id="btnPrintFiltered" onclick="printReport('FILTERED')" class="bg-gray-800 hover:bg-gray-900 text-white px-4 py-2 rounded-lg text-sm font-medium flex items-center gap-2">
+          <i class="fa-solid fa-print"></i> พิมพ์รายงานหมวดนี้
+        </button>
+      </div>
+
+      <div class="bg-white rounded-xl shadow-sm overflow-hidden">
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm text-left print-table">
+            <thead class="bg-gray-50 text-gray-600 uppercase text-xs">
+              <tr>
+                <th class="px-4 py-3">สถานะ / ป้าย</th>
+                <th class="px-4 py-3">บาร์โค้ด</th>
+                <th class="px-4 py-3">ชื่อสินค้า</th>
+                <th class="px-4 py-3 text-right">ราคาเต็ม</th>
+                <th class="px-4 py-3 text-right">ราคาป้าย RTC</th>
+                <th class="px-4 py-3 text-center">จำนวน</th>
+                <th class="px-4 py-3">วันหมดอายุ</th>
+                <th class="px-4 py-3 text-center">เหลือ (วัน)</th>
+                <th class="px-4 py-3 text-center no-print">จัดการ</th>
+              </tr>
+            </thead>
+            <tbody id="table-filtered" class="divide-y divide-gray-100"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 3: ADD EXPIRY CHECK -->
+    <section id="sec-add-expiry" class="page-section hidden max-w-xl mx-auto">
+      <div class="bg-white p-6 rounded-xl shadow-sm border border-gray-100">
+        <h2 class="text-lg font-bold text-gray-800 mb-1"><i class="fa-solid fa-calendar-plus text-emerald-600 mr-2"></i>บันทึกวันหมดอายุสินค้า</h2>
+        <p class="text-xs text-gray-500 mb-4">สาขาปัจจุบัน: <strong id="formBranchName" class="text-emerald-700">สาขาสนามกีฬาแห่งชาติ</strong></p>
+
+        <form onsubmit="submitExpiry(event)" class="space-y-4">
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">สแกน / กรอกบาร์โค้ดสินค้า *</label>
+            <div class="flex gap-2">
+              <input type="text" id="expBarcode" oninput="lookupProduct()" required placeholder="พิมพ์บาร์โค้ดเพื่อดึงข้อมูลอัตโนมัติ..." class="w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-emerald-500">
+              <button type="button" onclick="lookupProduct()" class="bg-gray-100 hover:bg-gray-200 px-3 py-2 rounded-lg text-sm text-gray-700">ค้นหา</button>
+            </div>
+            <p id="lookupStatus" class="text-xs mt-1 text-gray-400">ดึงชื่อและราคาจากฐานข้อมูลสินค้ากลางอัตโนมัติ</p>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-3 bg-gray-50 p-3 rounded-lg border">
+            <div class="md:col-span-2">
+              <label class="block text-xs text-gray-500">ชื่อสินค้า</label>
+              <input type="text" id="expName" readonly required placeholder="รอข้อมูลจากบาร์โค้ด..." class="w-full bg-transparent font-medium text-sm text-gray-800 focus:outline-none">
+            </div>
+            <div>
+              <label class="block text-xs text-gray-500">ราคาปกติ (บาท)</label>
+              <input type="number" id="expPrice" readonly required placeholder="0.00" class="w-full bg-transparent font-medium text-sm text-gray-800 focus:outline-none">
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-4">
+            <div>
+              <label class="block text-sm font-medium text-gray-700 mb-1">วันหมดอายุ (EXP) *</label>
+              <input type="date" id="expDate" required class="w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-emerald-500">
+            </div>
+            <div>
+              <label class="block text-sm font-medium text-gray-700 mb-1">จำนวนสินค้า (ชิ้น) *</label>
+              <input type="number" id="expQty" min="1" value="1" required class="w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-emerald-500">
+            </div>
+          </div>
+
+          <div class="pt-2 flex gap-2">
+            <button type="submit" id="btnSaveExpiry" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-medium py-2.5 rounded-lg text-sm shadow transition">
+              <i class="fa-solid fa-save mr-1"></i> บันทึกข้อมูลเข้าสาขา
+            </button>
+          </div>
+        </form>
+      </div>
+    </section>
+
+    <!-- SECTION 4: MASTER PRODUCTS DATABASE -->
+    <section id="sec-master" class="page-section hidden space-y-6">
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+        <!-- Form เพิ่มสินค้ากลาง -->
+        <div class="bg-white p-5 rounded-xl shadow-sm h-fit">
+          <h2 class="font-bold text-gray-800 mb-1"><i class="fa-solid fa-box-open text-emerald-600 mr-2"></i>เพิ่ม/แก้ไข สินค้ากลาง</h2>
+          <p class="text-xs text-gray-500 mb-4">ใช้ร่วมกันทั้งสาขาสนามกีฬาฯ และสาขาสยาม</p>
+          
+          <form onsubmit="submitMasterProduct(event)" class="space-y-3">
+            <div>
+              <label class="block text-xs font-medium text-gray-700 mb-1">รหัสบาร์โค้ด *</label>
+              <input type="text" id="mBarcode" required placeholder="เช่น 8851234567890" class="w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-emerald-500">
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-gray-700 mb-1">ชื่อสินค้า *</label>
+              <input type="text" id="mName" required placeholder="ระบุชื่อสินค้าและขนาด" class="w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-emerald-500">
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-gray-700 mb-1">ราคาขายปกติ (บาท) *</label>
+              <input type="number" step="0.01" id="mPrice" required placeholder="เช่น 25.00" class="w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-emerald-500">
+            </div>
+            <button type="submit" id="btnSaveMaster" class="w-full bg-gray-800 hover:bg-gray-900 text-white py-2 rounded-lg text-sm font-medium transition">
+              บันทึกเข้าฐานข้อมูลกลาง
+            </button>
+          </form>
+        </div>
+
+        <!-- ตารางแสดงสินค้ากลาง -->
+        <div class="md:col-span-2 bg-white rounded-xl shadow-sm overflow-hidden">
+          <div class="p-4 border-b flex justify-between items-center">
+            <h3 class="font-semibold text-gray-700">รายการสินค้าในฐานข้อมูล (<span id="masterCount">0</span>)</h3>
+            <input type="text" id="searchMaster" onkeyup="renderMasterTable()" placeholder="ค้นหาสินค้ากลาง..." class="border rounded-lg px-3 py-1.5 text-xs w-48 focus:outline-none">
+          </div>
+          <div class="overflow-x-auto max-h-[500px]">
+            <table class="w-full text-sm text-left">
+              <thead class="bg-gray-50 text-gray-600 text-xs uppercase sticky top-0">
+                <tr>
+                  <th class="px-4 py-3">บาร์โค้ด</th>
+                  <th class="px-4 py-3">ชื่อสินค้า</th>
+                  <th class="px-4 py-3 text-right">ราคาปกติ</th>
+                  <th class="px-4 py-3 text-center">แก้ไข</th>
+                </tr>
+              </thead>
+              <tbody id="table-master" class="divide-y divide-gray-100"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <script>
+    // ==========================================
+    // วาง URL ของ Google Apps Script ที่ Deploy แล้วตรงนี้
+    const API_URL = 'https://script.google.com/macros/s/AKfycbwYxtTypymKRRAVqYnOU3hhDhwNtq6h425DhiWNuKJEnT8VZYyrel2X8MC2PHtC5ebn/exec';
+    // ==========================================
+
+    let currentBranch = localStorage.getItem('rtc_branch') || 'Branch_NationalStadium';
+    let masterProducts = [];
+    let branchItems = [];
+    let currentFilterMode = 'ALL';
+
+    const branchNames = {
+      'Branch_NationalStadium': 'สาขาสนามกีฬาแห่งชาติ',
+      'Branch_Siam': 'สาขาสยาม'
+    };
+
+    // เริ่มต้นทำงาน
+    window.onload = () => {
+      document.getElementById('branchSelect').value = currentBranch;
+      document.getElementById('formBranchName').innerText = branchNames[currentBranch];
+      loadFromCache();
+      fetchData(false);
+    };
+
+    function changeBranch() {
+      currentBranch = document.getElementById('branchSelect').value;
+      localStorage.setItem('rtc_branch', currentBranch);
+      document.getElementById('formBranchName').innerText = branchNames[currentBranch];
+      loadFromCache();
+      fetchData(true);
+    }
+
+    // โหลดข้อมูลจาก Cache ทันทีเพื่อความรวดเร็ว (Instant Load)
+    function loadFromCache() {
+      const cachedMaster = localStorage.getItem('cache_master');
+      const cachedItems = localStorage.getItem('cache_' + currentBranch);
+      if (cachedMaster) masterProducts = JSON.parse(cachedMaster);
+      if (cachedItems) branchItems = JSON.parse(cachedItems);
+      renderAll();
+    }
+
+    // ดึงข้อมูลล่าสุดจาก Google Sheets
+    async function fetchData(showSpinner = true) {
+      if (API_URL === 'YOUR_GOOGLE_SCRIPT_WEB_APP_URL') {
+        alert('กรุณาใส่ Google Apps Script Web App URL ในโค้ดก่อนใช้งาน');
+        return;
+      }
+      if (showSpinner) {
+        document.getElementById('loadingBar').classList.remove('hidden');
+        document.getElementById('refreshIcon').classList.add('fa-spin');
+      }
+      try {
+        const res = await fetch(`${API_URL}?action=getData&branch=${currentBranch}`);
+        const data = await res.json();
+        if (data.status === 'success') {
+          masterProducts = data.products;
+          branchItems = data.items;
+          localStorage.setItem('cache_master', JSON.stringify(masterProducts));
+          localStorage.setItem('cache_' + currentBranch, JSON.stringify(branchItems));
+          renderAll();
+        }
+      } catch (err) {
+        console.error('Fetch error:', err);
+      } finally {
+        document.getElementById('loadingBar').classList.add('hidden');
+        document.getElementById('refreshIcon').classList.remove('fa-spin');
+      }
+    }
+
+    // คำนวณจำนวนวันที่เหลือ
+    function getDaysRemaining(expDateStr) {
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      const exp = new Date(expDateStr);
+      exp.setHours(0, 0, 0, 0);
+      const diffTime = exp - today;
+      return Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+    }
+
+    // ประมวลผลสถานะ RTC
+    function classifyItem(item) {
+      const days = getDaysRemaining(item.ExpDate);
+      const price = parseFloat(item.Price) || 0;
+      if (days <= 0) {
+        return { days, code: 'EXPIRED', label: 'หมดอายุ (ตัดทิ้ง)', badgeClass: 'bg-red-600 text-white', rtcPrice: 0 };
+      } else if (days <= 15) {
+        return { days, code: 'RTC50', label: 'ติดป้าย RTC 50%', badgeClass: 'bg-orange-500 text-white', rtcPrice: (price * 0.5).toFixed(2) };
+      } else if (days <= 30) {
+        return { days, code: 'RTC30', label: 'ติดป้าย RTC 30%', badgeClass: 'bg-amber-400 text-gray-900 font-semibold', rtcPrice: (price * 0.7).toFixed(2) };
+      } else {
+        return { days, code: 'NORMAL', label: 'ปกติ', badgeClass: 'bg-emerald-100 text-emerald-800', rtcPrice: price.toFixed(2) };
+      }
+    }
+
+    function renderAll() {
+      renderTables();
+      renderMasterTable();
+    }
+
+    function renderTables() {
+      const search = document.getElementById('searchInput').value.toLowerCase();
+      let count30 = 0, count50 = 0, countExp = 0, countNormal = 0;
+
+      // ประมวลผลและเรียงตามวันหมดอายุใกล้สุด
+      const processed = branchItems.map(item => {
+        const info = classifyItem(item);
+        if (info.code === 'RTC30') count30++;
+        else if (info.code === 'RTC50') count50++;
+        else if (info.code === 'EXPIRED') countExp++;
+        else countNormal++;
+        return { ...item, info };
+      }).sort((a, b) => a.info.days - b.info.days);
+
+      // อัปเดตตัวเลขสรุป
+      document.getElementById('stat-30').innerText = count30;
+      document.getElementById('stat-50').innerText = count50;
+      document.getElementById('stat-exp').innerText = countExp;
+      document.getElementById('stat-normal').innerText = countNormal;
+      document.getElementById('badge-30').innerText = count30;
+      document.getElementById('badge-50').innerText = count50;
+      document.getElementById('badge-exp').innerText = countExp;
+
+      // สร้าง HTML แถวตาราง
+      const buildRows = (list) => {
+        if (list.length === 0) {
+          return `<tr><td colspan="9" class="text-center py-8 text-gray-400">ไม่มีรายการสินค้าในหมวดนี้</td></tr>`;
+        }
+        return list.map(item => {
+          const cleanBarcode = String(item.Barcode).replace(/^'/, '');
+          const formatDate = new Date(item.ExpDate).toLocaleDateString('th-TH', { year: 'numeric', month: 'short', day: 'numeric' });
+          return `
+            <tr class="hover:bg-gray-50">
+              <td class="px-4 py-3 whitespace-nowrap">
+                <span class="px-2.5 py-1 rounded-full text-xs ${item.info.badgeClass}">${item.info.label}</span>
+              </td>
+              <td class="px-4 py-3 font-mono text-xs">${cleanBarcode}</td>
+              <td class="px-4 py-3 font-medium text-gray-800">${item.Name}</td>
+              <td class="px-4 py-3 text-right text-gray-500">${parseFloat(item.Price).toFixed(2)}</td>
+              <td class="px-4 py-3 text-right font-bold text-emerald-700">${item.info.code === 'EXPIRED' ? '-' : item.info.rtcPrice}</td>
+              <td class="px-4 py-3 text-center font-semibold">${item.Qty}</td>
+              <td class="px-4 py-3 whitespace-nowrap text-xs">${formatDate}</td>
+              <td class="px-4 py-3 text-center font-bold ${item.info.days <= 15 ? 'text-red-600' : 'text-gray-700'}">${item.info.days}</td>
+              <td class="px-4 py-3 text-center no-print">
+                <button onclick="deleteItem('${item.ID}')" class="text-red-500 hover:text-red-700 p-1" title="ลบรายการ (ขายแล้ว/ตัดทิ้งแล้ว)">
+                  <i class="fa-solid fa-trash-can"></i>
+                </button>
+              </td>
+            </tr>
+          `;
+        }).join('');
+      };
+
+      // ตารางรวม (กรองตามช่องค้นหา)
+      const searched = processed.filter(i => 
+        String(i.Name).toLowerCase().includes(search) || String(i.Barcode).includes(search)
+      );
+      document.getElementById('table-all').innerHTML = buildRows(searched);
+
+      // ตารางแยกหมวดหมู่
+      if (currentFilterMode !== 'ALL') {
+        const filtered = processed.filter(i => i.info.code === currentFilterMode);
+        document.getElementById('table-filtered').innerHTML = buildRows(filtered);
+      }
+    }
+
+    function renderMasterTable() {
+      const search = document.getElementById('searchMaster').value.toLowerCase();
+      document.getElementById('masterCount').innerText = masterProducts.length;
+      const filtered = masterProducts.filter(p => 
+        String(p.Name).toLowerCase().includes(search) || String(p.Barcode).includes(search)
+      );
+
+      document.getElementById('table-master').innerHTML = filtered.map(p => {
+        const cleanBarcode = String(p.Barcode).replace(/^'/, '');
+        return `
+          <tr class="hover:bg-gray-50">
+            <td class="px-4 py-2.5 font-mono text-xs">${cleanBarcode}</td>
+            <td class="px-4 py-2.5 font-medium">${p.Name}</td>
+            <td class="px-4 py-2.5 text-right">${parseFloat(p.Price).toFixed(2)}</td>
+            <td class="px-4 py-2.5 text-center">
+              <button onclick="editMaster('${cleanBarcode}', '${p.Name.replace(/'/g, "\\'")}', ${p.Price})" class="text-blue-600 hover:underline text-xs">แก้ไข</button>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    // ค้นหาสินค้าอัตโนมัติเมื่อพิมพ์บาร์โค้ด
+    function lookupProduct() {
+      const code = document.getElementById('expBarcode').value.trim();
+      const statusEl = document.getElementById('lookupStatus');
+      const found = masterProducts.find(p => String(p.Barcode).replace(/^'/, '') === code);
+
+      if (found) {
+        document.getElementById('expName').value = found.Name;
+        document.getElementById('expPrice').value = found.Price;
+        statusEl.innerHTML = `<span class="text-emerald-600 font-medium"><i class="fa-solid fa-check-circle"></i> พบข้อมูลสินค้าในระบบ</span>`;
+      } else {
+        document.getElementById('expName').value = '';
+        document.getElementById('expPrice').value = '';
+        statusEl.innerHTML = code ? `<span class="text-red-500">ไม่พบบาร์โค้ดนี้ กรุณาเพิ่มในหน้า "ฐานข้อมูลสินค้ากลาง" ก่อน</span>` : `ดึงชื่อและราคาจากฐานข้อมูลสินค้ากลางอัตโนมัติ`;
+      }
+    }
+
+    // บันทึกวันหมดอายุเข้าสาขา
+    async function submitExpiry(e) {
+      e.preventDefault();
+      const barcode = document.getElementById('expBarcode').value.trim();
+      const name = document.getElementById('expName').value;
+      const price = document.getElementById('expPrice').value;
+      const expDate = document.getElementById('expDate').value;
+      const qty = document.getElementById('expQty').value;
+
+      if (!name) {
+        alert('ไม่พบชื่อสินค้า กรุณาเพิ่มสินค้านี้ในฐานข้อมูลสินค้ากลางก่อนครับ');
+        return;
+      }
+
+      const btn = document.getElementById('btnSaveExpiry');
+      btn.disabled = true;
+      btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> กำลังบันทึก...';
+
+      try {
+        await fetch(API_URL, {
+          method: 'POST',
+          body: JSON.stringify({
+            action: 'addExpiry',
+            branch: currentBranch,
+            barcode, name, price, qty, expDate
+          })
+        });
+        document.getElementById('expBarcode').value = '';
+        document.getElementById('expName').value = '';
+        document.getElementById('expPrice').value = '';
+        document.getElementById('expQty').value = '1';
+        await fetchData(false);
+        switchTab('dashboard');
+      } catch (err) {
+        alert('เกิดข้อผิดพลาดในการบันทึก');
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = '<i class="fa-solid fa-save mr-1"></i> บันทึกข้อมูลเข้าสาขา';
+      }
+    }
+
+    // บันทึกสินค้ากลาง
+    async function submitMasterProduct(e) {
+      e.preventDefault();
+      const barcode = document.getElementById('mBarcode').value.trim();
+      const name = document.getElementById('mName').value.trim();
+      const price = document.getElementById('mPrice').value;
+
+      const btn = document.getElementById('btnSaveMaster');
+      btn.disabled = true;
+      btn.innerText = 'กำลังบันทึก...';
+
+      try {
+        await fetch(API_URL, {
+          method: 'POST',
+          body: JSON.stringify({ action: 'addProduct', barcode, name, price })
+        });
+        document.getElementById('mBarcode').value = '';
+        document.getElementById('mName').value = '';
+        document.getElementById('mPrice').value = '';
+        await fetchData(false);
+        alert('บันทึกสินค้าเข้าฐานข้อมูลกลางเรียบร้อย');
+      } catch (err) {
+        alert('เกิดข้อผิดพลาด');
+      } finally {
+        btn.disabled = false;
+        btn.innerText = 'บันทึกเข้าฐานข้อมูลกลาง';
+      }
+    }
+
+    function editMaster(barcode, name, price) {
+      document.getElementById('mBarcode').value = barcode;
+      document.getElementById('mName').value = name;
+      document.getElementById('mPrice').value = price;
+      document.getElementById('mName').focus();
+    }
+
+    async function deleteItem(id) {
+      if (!confirm('ยืนยันการลบรายการนี้ (เช่น ขายออกแล้ว หรือตัดทิ้งเรียบร้อย)?')) return;
+      // ลบออกจากหน้าจอทันทีให้รู้สึกเร็ว
+      branchItems = branchItems.filter(item => String(item.ID) !== String(id));
+      renderAll();
+
+      await fetch(API_URL, {
+        method: 'POST',
+        body: JSON.stringify({ action: 'deleteExpiry', branch: currentBranch, id })
+      });
+      fetchData(false);
+    }
+
+    // สลับแท็บหน้าจอ
+    function switchTab(tab) {
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('tab-active'));
+      document.getElementById('tab-' + tab).classList.add('tab-active');
+      document.querySelectorAll('.page-section').forEach(s => s.classList.add('hidden'));
+
+      if (tab === 'rtc30' || tab === 'rtc50' || tab === 'expired') {
+        document.getElementById('sec-filtered').classList.remove('hidden');
+        if (tab === 'rtc30') {
+          currentFilterMode = 'RTC30';
+          document.getElementById('filteredTitle').innerText = '🟡 รายการสินค้าต้องติดป้าย RTC 30%';
+          document.getElementById('filteredDesc').innerText = 'สินค้าที่มีอายุคงเหลือ 16 - 30 วัน';
+        } else if (tab === 'rtc50') {
+          currentFilterMode = 'RTC50';
+          document.getElementById('filteredTitle').innerText = '🟠 รายการสินค้าต้องติดป้าย RTC 50%';
+          document.getElementById('filteredDesc').innerText = 'สินค้าที่มีอายุคงเหลือ 1 - 15 วัน';
+        } else {
+          currentFilterMode = 'EXPIRED';
+          document.getElementById('filteredTitle').innerText = '🔴 รายการสินค้าหมดอายุ (ตัดทิ้งทันที)';
+          document.getElementById('filteredDesc').innerText = 'สินค้าที่ครบกำหนดหรือเลยวันหมดอายุแล้ว (≤ 0 วัน)';
+        }
+        renderTables();
+      } else {
+        currentFilterMode = 'ALL';
+        document.getElementById('sec-' + tab).classList.remove('hidden');
+      }
+    }
+
+    // พิมพ์รายงานให้ผู้จัดการ
+    function printReport(mode) {
+      const branchTitle = branchNames[currentBranch];
+      const now = new Date().toLocaleString('th-TH');
+      let sub = 'หมวดหมู่: รายการตรวจเช็กทั้งหมดในสาขา';
+
+      if (mode === 'FILTERED') {
+        if (currentFilterMode === 'RTC30') sub = 'หมวดหมู่: สินค้าต้องติดป้ายลดราคา RTC 30% (เหลือ 16-30 วัน)';
+        if (currentFilterMode === 'RTC50') sub = 'หมวดหมู่: สินค้าต้องติดป้ายลดราคา RTC 50% (เหลือ 1-15 วัน)';
+        if (currentFilterMode === 'EXPIRED') sub = 'หมวดหมู่: สินค้าหมดอายุ (ต้องนำออกจากชั้นวางและตัดทิ้ง)';
+      }
+
+      document.getElementById('printBranchTitle').innerText = `รายงานป้าย RTC & วันหมดอายุ - ${branchTitle}`;
+      document.getElementById('printSubTitle').innerText = sub;
+      document.getElementById('printDate').innerText = `พิมพ์เมื่อ: ${now}`;
+      window.print();
+    }
+  </script>
+</body>
+</html>
